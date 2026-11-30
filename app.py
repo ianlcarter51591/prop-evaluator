@@ -52,6 +52,7 @@ DATE_COL_CLV = "GAMEDAY"
 import nfl_vegas
 import shared_ui
 import verdict
+verdict.SPORT = "NFL"                     # NFL betting rule: no Pinnacle-gap cap, receiving-yards Overs fade (see verdict.RULES)
 import live_game
 try:
     import nfl_prior
@@ -413,7 +414,7 @@ def render_verdict(res: Dict[str, Any], stat: str, line: float, over: float, und
         ev = (prop_review.blend_sides(res, float(_blend_info()["w"])).get(side) or {}).get("ev_blend")
     except Exception:
         ev = None
-    verdict.render(st, verdict.verdict(side, over if side in ("Over", "Yes") else under, a.get("FLAG"), a.get("GAP_PP"), ev))
+    verdict.render(st, verdict.verdict(side, over if side in ("Over", "Yes") else under, a.get("FLAG"), a.get("GAP_PP"), ev, stat))
 
 
 def render_pin_panel(res: Dict[str, Any], stat_category: str, line: float) -> None:
