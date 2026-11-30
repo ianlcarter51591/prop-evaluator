@@ -52,6 +52,7 @@ DATE_COL_CLV = "GAMEDAY"
 import nfl_vegas
 import shared_ui
 import verdict
+import live_refresh
 verdict.SPORT = "NFL"                     # NFL betting rule: no Pinnacle-gap cap, receiving-yards Overs fade (see verdict.RULES)
 import live_game
 try:
@@ -404,6 +405,54 @@ def pin_assessment(res: Dict[str, Any], stat_category: str, line: float, over: f
         return {}
     side = (res.get("six_point") or {}).get("best") or res.get("best_side") or "Over"
     return pin_check.for_player(ss.get("pin_summary"), str(res.get("player_name", "")), float(line), float(over), float(under), str(side), stat=stat_category)
+
+
+def refresh_prop() -> None:
+    """Button callback: pull this prop's current DraftKings + Pinnacle price (one market, about 1 credit) and re-evaluate on it."""
+    ss = st.session_state
+    ctx, res = ss.get("last_ctx") or {}, ss.get("last_res") or {}
+    stat, player = str(ctx.get("stat", "")), str(res.get("player_name", ""))
+    m = res.get("matchup") or {}
+    api_key = _secret("ODDS_API_KEY")
+    try:
+        if not api_key:
+            raise RuntimeError("the Odds API key is missing")
+        events, remaining = list_events("NFL", api_key)          # the game list costs no credits
+        odds_credits.record(remaining)
+        day = str(m.get("gameday") or "")[:10] or None
+        ev = live_refresh.find_event(events, [res.get("team"), m.get("opponent")], day)
+        if ev is None:
+            raise RuntimeError("couldn't find this player's game in the Odds API list")
+
+        def fresh() -> Any:
+            board_, remaining_ = fetch_prop_board("NFL", ev["id"], stat, ("draftkings", "pinnacle"), api_key)
+            odds_credits.record(remaining_)
+            return board_, remaining_
+
+        (board, _), _ = odds_credits.fetch_cached(("NFL", ev["id"], stat, True), fresh, lambda v: not v[0].empty, refresh=True)
+        dk, pin_board = pin_check.split(board, "Bookmaker")
+        ss["pin_summary"], ss["pin_stat"] = (summarize_board(pin_board) if not pin_board.empty else pd.DataFrame()), stat
+        row = live_refresh.find_row(summarize_board(dk) if not dk.empty else pd.DataFrame(), player)
+        if row is None:
+            ss["refresh_msg"] = ("warning", f"DraftKings no longer lists {player} {stat}: the prop may be pulled or locked.")
+            return
+        moved = live_refresh.movement(ctx, row)
+        _queue_open(player, stat, row["Line"], row["Over"], row["Under"], m.get("opponent"))
+        ss["refresh_msg"] = (("warning", "⚠️ The game has started: these are LIVE prices, and the verdict is built for pregame bets. "
+                              f"🔄 {moved}.") if ev["started"] else ("success", f"🔄 Fresh DraftKings price: {moved}. Re-evaluated below."))
+    except OddsApiError as e:
+        ss["refresh_msg"] = ("error", f"Couldn't refresh: {odds_credits.friendly_error(e)}")
+    except Exception as e:
+        ss["refresh_msg"] = ("error", f"Couldn't refresh: {str(e)[:160]}")
+
+
+def render_refresh() -> None:
+    """The refresh button and the result of the last refresh."""
+    msg = st.session_state.pop("refresh_msg", None)
+    if msg:
+        getattr(st, msg[0])(msg[1])
+    st.button("🔄 Refresh this prop's line (about 1 credit)", key="refresh_prop", on_click=refresh_prop,
+              help="Pulls DraftKings' and Pinnacle's current price for just this prop and re-runs the evaluation and the verdict.")
 
 
 def render_verdict(res: Dict[str, Any], stat: str, line: float, over: float, under: float) -> None:
@@ -1548,6 +1597,7 @@ def main() -> None:
             if "error" in res:
                 st.error(res["error"])
             else:
+                render_refresh()
                 render_verdict(res, ss["last_ctx"]["stat"], ss["last_ctx"]["line"], ss["last_ctx"]["over"], ss["last_ctx"]["under"])
                 render_pin_panel(res, ss["last_ctx"]["stat"], ss["last_ctx"]["line"])
                 prop_review.render_blend_banner(st, res, _blend_info())
