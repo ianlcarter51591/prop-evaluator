@@ -42,8 +42,9 @@ class TestRefresh(unittest.TestCase):
         self.assertEqual(self.app.st.session_state["pin_stat"], "Passing Yards")
 
     def test_live_warning_and_missing_player(self):
-        self.run_refresh(pd.Timestamp("2026-11-29T22:00:00Z"))
-        self.assertIn("LIVE prices", self.app.st.session_state["refresh_msg"][1])
+        _, q = self.run_refresh(pd.Timestamp("2026-11-29T22:00:00Z"))
+        self.assertIn("LIVE price", self.app.st.session_state["refresh_msg"][1])
+        self.assertFalse(q.called)                                                       # live: not re-evaluated or re-snapshotted
         _, q = self.run_refresh(pd.Timestamp("2026-11-29T18:00:00Z"), BOARD.assign(Player="Someone Else"))
         self.assertFalse(q.called)
         self.assertIn("no longer lists", self.app.st.session_state["refresh_msg"][1])
@@ -51,3 +52,16 @@ class TestRefresh(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLiveGuard(unittest.TestCase):
+    def test_live_now(self):
+        app, _ = install(make_weekly(1.0))
+        ss = app.st.session_state
+        ss.clear()
+        ss.update(board_game_label="Buffalo Bills @ Kansas City Chiefs (Sun 4:25 PM ET)",
+                  board_commence=(pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=1)).isoformat())
+        self.assertTrue(app.live_now({"team": "KC"}))
+        self.assertFalse(app.live_now({"team": "DAL"}))                              # different game
+        ss["board_commence"] = (pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=1)).isoformat()
+        self.assertFalse(app.live_now({"team": "KC"}))                               # not started yet
