@@ -53,7 +53,7 @@ import nfl_vegas
 import shared_ui
 import verdict
 import live_refresh
-verdict.SPORT = "NFL"                     # NFL betting rule: no Pinnacle-gap cap, receiving-yards Overs fade (see verdict.RULES)
+verdict.SPORT = "NFL"                     # NFL rule: Pinnacle agrees = LEAN (unproven), disagrees = FADE (see verdict.RULES)
 import live_game
 try:
     import nfl_prior
@@ -437,9 +437,12 @@ def refresh_prop() -> None:
             ss["refresh_msg"] = ("warning", f"DraftKings no longer lists {player} {stat}: the prop may be pulled or locked.")
             return
         moved = live_refresh.movement(ctx, row)
+        if ev["started"]:                         # live price: show it, but don't re-evaluate (or overwrite the pregame snapshot)
+            ss["refresh_msg"] = ("warning", f"⚠️ The game has started, so this is a LIVE price: {moved}. Not re-evaluated: the model and "
+                                            "the verdict are built for pregame bets, and your pregame snapshot is kept for grading.")
+            return
         _queue_open(player, stat, row["Line"], row["Over"], row["Under"], m.get("opponent"))
-        ss["refresh_msg"] = (("warning", "⚠️ The game has started: these are LIVE prices, and the verdict is built for pregame bets. "
-                              f"🔄 {moved}.") if ev["started"] else ("success", f"🔄 Fresh DraftKings price: {moved}. Re-evaluated below."))
+        ss["refresh_msg"] = ("success", f"🔄 Fresh DraftKings price: {moved}. Re-evaluated below.")
     except OddsApiError as e:
         ss["refresh_msg"] = ("error", f"Couldn't refresh: {odds_credits.friendly_error(e)}")
     except Exception as e:
@@ -457,6 +460,10 @@ def render_refresh() -> None:
 
 def render_verdict(res: Dict[str, Any], stat: str, line: float, over: float, under: float) -> None:
     """The plain BET / STRONG BET / FADE / PASS box at the top of an evaluation (rule and evidence in verdict.py)."""
+    if live_now(res):
+        st.warning("⏸️ **Game in progress: no verdict.** This line is live, and the model and verdicts are built for pregame bets. "
+                   "This evaluation wasn't saved as a snapshot, so your pregame prediction stays the one that gets graded.")
+        return
     side = (res.get("six_point") or {}).get("best") or res.get("best_side") or "Over"
     a = pin_assessment(res, stat, line, over, under) or {}
     try:
@@ -482,6 +489,15 @@ def render_pin_panel(res: Dict[str, Any], stat_category: str, line: float) -> No
     {"Agrees": st.success, "Disagrees": st.warning}.get(a["FLAG"], st.info)(f"**Pinnacle cross-check ({side}): {a['FLAG']}.** {a['TEXT']}")
 
 
+def live_now(res: Mapping[str, Any]) -> bool:
+    """True when this player's game is the loaded board game and it has already kicked off (its lines are live)."""
+    ss = st.session_state
+    tok = live_refresh.team_token(res.get("team"))
+    label = str(ss.get("board_game_label", "")).lower()
+    kick = pd.to_datetime(ss.get("board_commence") or None, utc=True, errors="coerce")
+    return bool(tok and tok in label and pd.notna(kick) and kick <= pd.Timestamp.now(tz="UTC"))
+
+
 def record_snapshot(res: Dict[str, Any], stat_category: str, line: float, over: float, under: float, game_label: str,
                     snap_source: str) -> None:
     """Save what the model believed for this prop (projection, probabilities, six-point) so it can be graded later.
@@ -490,6 +506,8 @@ def record_snapshot(res: Dict[str, Any], stat_category: str, line: float, over: 
     and main() shows a warning.
     """
     ss = st.session_state
+    if live_now(res):                       # a live evaluation must not replace (or pose as) the pregame prediction
+        return
     try:
         import nfl_snapshots as sn
     except ImportError:
@@ -591,6 +609,7 @@ def _bp_fetch_board(game: Any, stat: str) -> pd.DataFrame:
     dk, pin_board = pin_check.split(board, "Bookmaker")
     ss["pin_summary"], ss["pin_stat"] = (summarize_board(pin_board) if not pin_board.empty else pd.DataFrame()), stat
     ss["board_game_label"] = str(game["label"])
+    ss["board_commence"] = str(game.get("commence_time", ""))
     summary = summarize_board(dk) if not dk.empty else pd.DataFrame()
     remember_links(summary, stat)
     if not summary.empty:
@@ -772,6 +791,7 @@ def render_live_panel() -> None:
                     _commence = str(events.loc[game_idx].get("commence_time", ""))
                     _record_close(summarize_board(board), live_stat, label_gameday(str(events.loc[game_idx, "label"])) or "", _commence, cached_age)
                     ss["board_game_label"] = str(events.loc[game_idx, "label"])
+                    ss["board_commence"] = _commence
                     ss["board_stat"] = live_stat
                 except OddsApiError as exc:
                     st.error(odds_credits.friendly_error(exc))
