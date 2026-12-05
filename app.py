@@ -46,6 +46,7 @@ import nfl_bet_log as bl
 import nfl_snapshots as snaps_mod
 import pin_check
 import best_picks
+import defense_tags
 import prop_review
 
 DATE_COL_CLV = "GAMEDAY"
@@ -568,6 +569,18 @@ def _bp_tag(rows: pd.DataFrame) -> None:
     st.session_state["snapshots"] = _fav_save(fv.tag_best_picks(_fav_snaps(), rows))
 
 
+def _bp_track(rows: pd.DataFrame) -> None:
+    """STRONG tracker: record every scanned prop's verdict on its snapshots (saved by the Best Picks tag that runs right after)."""
+    import strong_track
+    st.session_state["snapshots"] = strong_track.update(_fav_snaps(), rows, _now_et_text())
+
+
+def _bp_track_labels(rows: pd.DataFrame) -> pd.Series:
+    """TRACK text for Best Picks rows ('⭐ since 7:05 AM · 3/3 scans')."""
+    import strong_track
+    return strong_track.labels(_fav_snaps(), rows)
+
+
 def _bp_star(rows: pd.DataFrame) -> int:
     """Favorite the given Best Picks rows (they were saved as snapshots by the scan); returns how many were starred."""
     import favorites as fv
@@ -719,7 +732,8 @@ def render_best_picks() -> None:
         return
     _call_supported(best_picks.render, "best_picks.py", st=st, stats=BP_STATS, default_stats=BP_DEFAULT_STATS, list_games=_bp_games, fetch_board=_bp_fetch_board,
                       evaluate=_bp_evaluate, keep_keys=BP_KEEP_KEYS, after_scan=cloud_store.flush, star=_bp_star,
-                      credits_note=lambda: odds_credits.credits_status()[0] or "", blend_info=_blend_info, open_pick=_bp_open, tag=_bp_tag)
+                      credits_note=lambda: odds_credits.credits_status()[0] or "", blend_info=_blend_info, open_pick=_bp_open, tag=_bp_tag,
+                      track=_bp_track, track_labels=_bp_track_labels)
 
 
 def scan_board(summary: pd.DataFrame, stat_category: str, game_label: str, progress: Any = None) -> Dict[str, Any]:
@@ -943,7 +957,8 @@ def render_matchup(res: Dict[str, Any], stat_category: str) -> None:
     wk = f" · Wk {m['week']}" if m.get("week") else ""
     c = st.columns(5)
     _metric(c[0], "OPPONENT", f"{venue}{m['opponent']}{wk}")
-    _metric(c[1], f"RANK VS {m['pos']} (1 = SOFTEST)", f"#{m['rank']} of {m['n_teams']}", "good" if m["rank"] <= 10 else "bad" if m["rank"] >= m["n_teams"] - 9 else "neutral")
+    _metric(c[1], f"RANK VS {m['pos']} (1 = TOUGHEST)", f"#{defense_tags.one(m['rank'], m['n_teams'])} of {m['n_teams']}",
+            "good" if m["rank"] <= 10 else "bad" if m["rank"] >= m["n_teams"] - 9 else "neutral")
     _metric(c[2], f"{stat_category.upper()} ALLOWED / GM", f"{m['allowed']:.1f}")
     _metric(c[3], "LEAGUE AVG / INDEX", f"{m['league']:.1f} · {m['index']:.2f}x")
     _metric(c[4], "MATCHUP ADJ", f"x{m['mult']:.3f}", "good" if m["mult"] > 1.0005 else "bad" if m["mult"] < 0.9995 else "neutral")
@@ -956,14 +971,22 @@ def render_matchup(res: Dict[str, Any], stat_category: str) -> None:
     if env:
         src = "backtested weight" if env.get("calibrated") else "default weight; calibrate in the Matchup Backtest tab"
         notes.append(f"💰 {env['note']} (k = {env['k']:.2f}, {src}).")
+    shown_side = ((res.get("six_point") or {}).get("best")) or ""
+    tag = defense_tags.tag_one(shown_side or "Over", m["rank"], m["n_teams"], stat_category)
+    if tag:
+        notes.insert(0, f"Matchup tag: {tag if shown_side else tag.lstrip('✅⚠️ ')}" + (f" (for the {shown_side})" if shown_side and tag[:1] in "✅⚠" else "")
+                     + ". 🛡️ = top-10 defense, 🎯 = bottom-10; ✅ fits the side, ⚠️ works against it.")
     for n in notes:
         st.caption(n)
     if m.get("by_pos"):
         st.caption(f"{res['player_name']} is a **{m['pos']}**, so the rank above is against {m['pos']}s. The same defense against every position for {stat_category}:")
-        st.dataframe(pd.DataFrame(m["by_pos"]).rename(columns={"pos": "POSITION", "rank": "RANK (1 = SOFTEST)", "n_teams": "OF", "allowed": "ALLOWED / GM",
-                                                               "index": "INDEX"}).round(2), use_container_width=True, hide_index=True)
-    with st.expander(f"All 32 defenses vs {m['pos']} ({stat_category})"):
-        board = m["board"].rename(columns={"EST": "ALLOWED (SHRUNK)", "CUR": "THIS SEASON"}).round(2)
+        bp_ = pd.DataFrame(m["by_pos"])
+        if {"rank", "n_teams"} <= set(bp_.columns):
+            bp_["rank"] = pd.to_numeric(bp_["n_teams"], errors="coerce") + 1 - pd.to_numeric(bp_["rank"], errors="coerce")
+        st.dataframe(bp_.rename(columns={"pos": "POSITION", "rank": "RANK (1 = TOUGHEST)", "n_teams": "OF", "allowed": "ALLOWED / GM",
+                                         "index": "INDEX"}).round(2), use_container_width=True, hide_index=True)
+    with st.expander(f"All 32 defenses vs {m['pos']} ({stat_category}), 1 = toughest"):
+        board = defense_tags.flip_table(m["board"], n=int(m["n_teams"])).rename(columns={"EST": "ALLOWED (SHRUNK)", "CUR": "THIS SEASON"}).round(2)
         st.dataframe(board, use_container_width=True, hide_index=True)
 
 
@@ -1106,7 +1129,7 @@ def render_tiers(res: Dict[str, Any], stat_category: str) -> None:
     c = st.columns(5)
     for col, lab, key in zip(c, ["ALL GAMES", "VS 5 SOFTEST", "VS 10 SOFTEST", "VS 10 TOUGHEST", "VS 5 TOUGHEST"], ["overall", "soft5", "soft10", "tough10", "tough5"]):
         _metric(col, lab, fmt(t[key]))
-    st.caption(f"Each defense is ranked per season by what it allowed {res.get('pos', 'this position')}s in {stat_category} (1 = softest). Small samples: context, not an adjustment.")
+    st.caption(f"Each defense is ranked per season by what it allowed {res.get('pos', 'this position')}s in {stat_category} (softest = allows the most). Small samples: context, not an adjustment.")
 
 
 def render_results(res: Dict[str, Any], stat_category: str, line_val: float) -> None:
