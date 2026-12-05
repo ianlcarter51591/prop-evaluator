@@ -19,6 +19,8 @@ REQUIRED: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("nfl_six_point", ("assess", "add_six_point_column", "style_tags", "game_matches", "opponent_from_label", "label_gameday")),
     ("verdict", ("verdict", "column", "render")),
     ("live_refresh", ("find_event", "find_row", "movement")),
+    ("strong_track", ("update", "labels", "as_tracked", "summary")),
+    ("defense_tags", ("tags", "tough_rank", "one", "flip_table")),
     ("nfl_prior", ("prior_weight", "role_shift", "apply_role", "role_note", "estimate")),
     ("multi_sport_engine", ("DEFAULTS", "SOURCES", "default_season", "evaluate_prop", "stat_options")),
     ("odds_api_client", ("MARKETS", "OddsApiError", "fetch_prop_board", "list_events", "player_offers", "summarize_board")),
