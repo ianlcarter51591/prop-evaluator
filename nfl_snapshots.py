@@ -35,11 +35,13 @@ VOLUME_COL: Dict[str, Optional[str]] = {
 }
 TEXT_COLS: List[str] = ["SNAP_ID", "TS_ET", "GAMEDAY", "GAME_KEY", "GAME", "PLAYER", "TEAM", "POS", "STAT", "OPPONENT", "SOURCE",
                         "SHOWN_SIDE", "EV_SIDE", "TIER_SHOWN", "FAILED_OVER", "FAILED_UNDER", "STATUS", "SHOWN_RESULT",
-                        "EV_RESULT", "WHY", "OVER_LINK", "UNDER_LINK", "PIN_FLAG", "FAV", "CLOSE_TS", "PLACED_KIND", "PLACED_SIDE", "PLACED_TS", "BP_SIDE", "BP_BOTH", "BP_SHARP"]
+                        "EV_RESULT", "WHY", "OVER_LINK", "UNDER_LINK", "PIN_FLAG", "FAV", "CLOSE_TS", "PLACED_KIND", "PLACED_SIDE", "PLACED_TS", "BP_SIDE", "BP_BOTH", "BP_SHARP", "BP_PIN", "BP_GAPSIDE",
+                        "TRK_VERDICT", "TRK_FIRST_TS", "TRK_SIDE", "TRK_LAST_TOP", "TRK_STATE", "DEF_TAG"]
 NUM_COLS: List[str] = ["SEASON", "WEEK", "LAST_WEEK_SEEN", "LINE", "OVER_ODDS", "UNDER_ODDS", "MU", "PROJ_MEAN", "RAW_AVG",
                        "MATCHUP_MULT", "USAGE_MULT", "ENV_MULT", "P_OVER", "P_UNDER", "PM_OVER", "PM_UNDER", "SIX_OVER", "SIX_UNDER", "RECENT_SD", "ACTUAL",
                        "STAT_ERR", "Z", "VOL_EXP", "VOL_ACT", "VOL_ERR_PCT", "PIN_LINE", "PIN_P_SIDE", "DK_P_SIDE", "PIN_EV",
-                       "CLOSE_LINE", "CLOSE_OVER", "CLOSE_UNDER", "CLOSE_MIN", "PLACED_ODDS", "BP_RANK", "BP_EV"]
+                       "CLOSE_LINE", "CLOSE_OVER", "CLOSE_UNDER", "CLOSE_MIN", "PLACED_ODDS", "BP_RANK", "BP_EV",
+                       "TRK_SCANS", "TRK_TOP_SCANS", "TRK_LINE", "TRK_ODDS", "DEF_RANK", "DEF_N"]
 COLS: List[str] = TEXT_COLS + NUM_COLS
 
 
@@ -57,6 +59,21 @@ def _last_week_seen(res: Mapping[str, Any]) -> Optional[int]:
     weeks = [int(m.group(1)) for g in (res.get("gamelog_details") or [])
              for m in [re.match(r"Wk (\d+)", str(g.get("x_label", "")))] if m]
     return max(weeks) if weeks else None
+
+
+def _defense(res: Mapping[str, Any], stat_label: str, side: str) -> Dict[str, Any]:
+    """DEF_RANK (1 = toughest), DEF_N and DEF_TAG for the snapshot, from the opponent's rank vs this position (NBA opp_detail.pos,
+    else the all-player rank; NFL matchup)."""
+    od = res.get("opp_detail") or {}
+    src = od.get("pos") or od or res.get("matchup") or {}
+    r, n = src.get("rank"), src.get("n_teams")
+    try:
+        import defense_tags
+        t = defense_tags.one(r, n)
+        tag = defense_tags.tag_one(side or "Over", r, n, stat_label) if t is not None else ""
+    except ImportError:
+        t, tag = None, ""
+    return {"DEF_RANK": t, "DEF_N": n if t is not None else None, "DEF_TAG": tag}
 
 
 def make_row(res: Mapping[str, Any], stat_category: str, line: float, over: float, under: float, source: str,
@@ -89,6 +106,7 @@ def make_row(res: Mapping[str, Any], stat_category: str, line: float, over: floa
         "OVER_LINK": links[0], "UNDER_LINK": links[1],
         "PIN_FLAG": (pin or {}).get("FLAG", ""), "PIN_LINE": (pin or {}).get("PIN_LINE"), "PIN_P_SIDE": (pin or {}).get("PIN_P_SIDE"),
         "DK_P_SIDE": (pin or {}).get("DK_P_SIDE"), "PIN_EV": (pin or {}).get("PIN_EV"),
+        **_defense(res, stat_category, shown),
     }
 
 
@@ -108,12 +126,13 @@ def normalize(df: pd.DataFrame) -> pd.DataFrame:
 
 
 PLACED_COLS = ["PLACED_KIND", "PLACED_SIDE", "PLACED_ODDS", "PLACED_TS"]
-BP_COLS = ["BP_SIDE", "BP_RANK", "BP_BOTH", "BP_SHARP", "BP_EV"]
+BP_COLS = ["BP_SIDE", "BP_RANK", "BP_BOTH", "BP_SHARP", "BP_EV", "BP_PIN", "BP_GAPSIDE"]
+TRK_COLS = ["TRK_VERDICT", "TRK_FIRST_TS", "TRK_SIDE", "TRK_LAST_TOP", "TRK_STATE", "TRK_SCANS", "TRK_TOP_SCANS", "TRK_LINE", "TRK_ODDS"]
 
 
 def _carry_placed(allr: pd.DataFrame, key: pd.Series, out: pd.DataFrame, out_key: pd.Series) -> pd.DataFrame:
-    """A re-evaluated prop keeps its 'placed bet' record and its Best Picks tag (rank, side, ✓) from the row it replaces."""
-    for flag, cols in (("PLACED_KIND", PLACED_COLS), ("BP_SIDE", BP_COLS)):
+    """A re-evaluated prop keeps its 'placed bet' record, its Best Picks tag (rank, side, ✓) and its STRONG tracker from the row it replaces."""
+    for flag, cols in (("PLACED_KIND", PLACED_COLS), ("BP_SIDE", BP_COLS), ("TRK_VERDICT", TRK_COLS)):
         have = allr[allr[flag].astype(str) != ""].assign(_K=key).drop_duplicates("_K", keep="last").set_index("_K")
         if have.empty:
             continue
