@@ -85,7 +85,9 @@ class TestMath(unittest.TestCase):
         d = bp.display(bp.rank_picks([row(), row("B", rank=None, n=None, SIX=None)]))
         self.assertEqual(list(d.columns), bp.SHOW_COLS)
         self.assertEqual(d.iloc[0]["PICK"], "A Over 22.5 Points")
-        self.assertEqual((d.iloc[0]["OPP_VS_POS"], d.iloc[0]["SIX"], d.iloc[0]["ODDS"]), ("UTA #1 of 30", "5/6", "-110"))
+        self.assertEqual((d.iloc[0]["OPP_VS_POS"], d.iloc[0]["SIX"], d.iloc[0]["ODDS"]), ("UTA #30 of 30", "5/6", "-110"))   # internal 1 = softest shows as #30 (1 = toughest)
+        self.assertEqual(d.iloc[0]["DEF_TAG"], "✅ 🎯 Bottom 5 D vs PTS")
+        self.assertEqual(d.iloc[1]["DEF_TAG"], "")
         self.assertEqual((d.iloc[1]["OPP_VS_POS"], d.iloc[1]["SIX"]), ("no rank", ""))
         self.assertEqual(bp.credit_estimate(8, 4), 32)
         self.assertTrue(bp.due(None, 15) and bp.due(0.0, 15, now=900.0))
@@ -425,6 +427,25 @@ class TestPinnacleViews(unittest.TestCase):
         pins = list(d["PIN"])
         self.assertEqual(sum("⚠️ big gap: check news" in p for p in pins), 2)                  # 3 and 5 pts; not the 2-pt one
         self.assertEqual(pins[0], "Agrees")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestPlusValue(unittest.TestCase):
+    ROWS = [row("A", ODDS=120, PIN_EV=3.0), row("B", ODDS=150, PIN_EV=0.5), row("C", ODDS=-110, PIN_EV=4.0),
+            row("D", ODDS=105, PIN_EV=1.5), row("E", ODDS=130)]
+
+    def test_only_plus_money_beating_pinnacle_best_first(self):
+        r = bp.plus_value(self.ROWS)
+        self.assertEqual(list(r["PLAYER"]), ["A", "D"])
+        self.assertEqual(bp.display(r, extra=("PIN_EV",)).iloc[0]["PIN_EV"], "+3.0%")
+        self.assertIn(bp.VIEW_PLUS, bp.VIEWS)
+
+    def test_empty(self):
+        self.assertTrue(bp.plus_value([]).empty)
+        self.assertTrue(bp.plus_value([row("Z", ODDS=120)]).empty)
 
 
 if __name__ == "__main__":
