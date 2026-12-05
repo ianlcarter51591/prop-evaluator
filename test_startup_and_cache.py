@@ -18,7 +18,7 @@ def run_in_folder(files: dict, code: str) -> str:
     with tempfile.TemporaryDirectory() as d:
         for name in ("startup_check.py", "nfl_matchups.py", "nfl_adjust.py", "six_point_core.py", "odds_credits.py", "nfl_six_point.py", "multi_sport_engine.py", "nfl_headshots.py",
                      "cloud_store.py", "validation.py", "parlay.py", "vegas_env.py", "nfl_vegas.py", "nfl_snapshots.py",
-                     "nfl_bet_log.py", "shared_ui.py", "pin_check.py", "favorites.py", "best_picks.py", "prop_review.py", "nfl_prior.py", "verdict.py", "live_refresh.py"):
+                     "nfl_bet_log.py", "shared_ui.py", "pin_check.py", "favorites.py", "best_picks.py", "prop_review.py", "nfl_prior.py", "verdict.py", "live_refresh.py", "strong_track.py", "defense_tags.py"):
             if name not in files:
                 open(os.path.join(d, name), "w").write(open(os.path.join(HERE, name)).read())
         for name, body in files.items():
