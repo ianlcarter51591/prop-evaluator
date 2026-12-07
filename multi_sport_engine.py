@@ -151,6 +151,13 @@ def kelly_fraction(p_win: float, p_lose: float, odds: float) -> float:
     return float(np.clip((b * p_win - p_lose) / b * KELLY_FRACTION, 0.0, KELLY_CAP))
 
 
+def _opp_abbr(logs: pd.DataFrame) -> pd.Series:
+    """Opponent abbreviation per game: the OPP column when present, else OPPONENT with any 'vs ' / '@ ' prefix stripped."""
+    if "OPP" in logs.columns:
+        return logs["OPP"].astype(str).str.upper()
+    return logs["OPPONENT"].astype(str).str.replace(r"^(vs\.?|@)\s*", "", regex=True).str.upper()
+
+
 def resolve_matchup(team: str, pos: str, stat: str, season: int, opponent: Optional[str], weekly: pd.DataFrame,
                     k_map: Optional[Dict[str, float]]) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Opponent ('AUTO' = next scheduled game) -> rank/allowed/index/multiplier vs the player's position group."""
@@ -309,8 +316,10 @@ def evaluate_prop(player_name: str, stat_category: str, line: float, over_odds: 
             "usage_mult": usage_mult, "inj": inj, "tiers": tiers, "vegas": env, "env_mult": env_mult,
             "base_proj": proj.mu / total_mult if total_mult else proj.mu, "projection_ewma": proj.mu / total_mult if total_mult else proj.mu,
             "kelly_pct_legacy": kelly_fraction(p_w, p_l, odds_side) * 100.0,
-            "gamelog_details": [{"stat_value": float(v), "season": s, "x_label": f"{d}<br>{o}"}
-                                for v, s, d, o in zip(vals, recent["SEASON_TAG"], recent["DATE"], recent["OPPONENT"])],
+            "gamelog_details": [{"stat_value": float(v), "season": s, "x_label": f"{d}<br>{o}", "date": str(d), "matchup": str(o), "opp": str(a)}
+                                for v, s, d, o, a in zip(vals, recent["SEASON_TAG"], recent["DATE"], recent["OPPONENT"], _opp_abbr(recent))],
+            "season_log": [{"opp": str(a), "stat": float(v)}
+                           for a, v in zip(_opp_abbr(logs[logs["SEASON_TAG"] == "current"]), logs.loc[logs["SEASON_TAG"] == "current", stat])],
         }
         result["sides"] = {
             "Over": {"odds": float(over_odds), "p_model": p_over / decided * 100.0, "p_market": dv_over * 100.0,
