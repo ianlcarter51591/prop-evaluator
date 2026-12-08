@@ -71,125 +71,9 @@ st.set_page_config(
 )
 
 # High-Contrast Powder Blue UI Styling
-st.markdown(
-    """
-    <style>
-    /* Pure White Main Background */
-    .stApp {
-        background-color: #ffffff !important;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
+import theme
 
-    [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] {
-        display: none !important;
-    }
-
-    /* Powder Blue Container Boxes, Cards & Expanders */
-    .vision-card, 
-    [data-testid="stVerticalBlockBorderWrapper"], 
-    [data-testid="stExpander"], 
-    .vision-header {
-        background: #b9e6ff !important;
-        border: 2px solid #7dd3fc !important;
-        border-radius: 16px !important;
-        box-shadow: 0 4px 14px rgba(0, 117, 255, 0.08) !important;
-    }
-    .vision-card { padding: 20px !important; margin-bottom: 20px !important; }
-
-    /* Fix Expander Header Title Text */
-    [data-testid="stExpander"] summary, 
-    [data-testid="stExpander"] summary * {
-        color: #0f172a !important;
-        font-weight: 800 !important;
-        font-size: 16px !important;
-    }
-
-    /* Header Text Styling */
-    .vision-title {
-        color: #0369a1 !important;
-        font-size: 26px;
-        font-weight: 900;
-        margin: 0;
-    }
-
-    .vision-sub {
-        color: #0f172a !important;
-        font-size: 13px;
-        font-weight: 600;
-        margin-top: 4px;
-    }
-
-    /* Powder Blue Metric Boxes */
-    [data-testid="stMetric"], .metric-box {
-        background: #b9e6ff !important;
-        border: 2px solid #7dd3fc !important;
-        border-radius: 12px !important;
-        padding: 14px 18px !important;
-        text-align: center;
-    }
-    [data-testid="stMetricValue"], .metric-value {
-        color: #0369a1 !important;
-        font-size: 24px !important;
-        font-weight: 900 !important;
-    }
-    [data-testid="stMetricLabel"], .metric-label {
-        color: #0f172a !important;
-        font-size: 11px !important;
-        font-weight: 800 !important;
-        text-transform: uppercase !important;
-        letter-spacing: 0.5px !important;
-    }
-    .metric-value-green {
-        color: #15803d !important;
-        font-size: 24px !important;
-        font-weight: 900 !important;
-    }
-
-    /* Text & Label Overrides */
-    label, p, span, div[data-testid="stMarkdownContainer"] p {
-        color: #0f172a !important;
-        font-weight: 700 !important;
-    }
-
-    /* Input Fields & Dropdowns */
-    .stTextInput input, .stNumberInput input, .stSelectbox div[data-baseweb="select"] {
-        background-color: #0f172a !important;
-        color: #ffffff !important;
-        border-radius: 10px !important;
-        border: 2px solid #0284c7 !important;
-        font-weight: 600 !important;
-    }
-
-    div[data-baseweb="select"] * {
-        color: #ffffff !important;
-    }
-
-    /* Action Buttons */
-    .stButton>button, [data-testid="stFormSubmitButton"]>button {
-        background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%) !important;
-        color: #ffffff !important;
-        font-weight: 900 !important;
-        border-radius: 10px !important;
-        border: None !important;
-        padding: 12px 20px !important;
-        box-shadow: 0 4px 12px rgba(2, 132, 199, 0.3) !important;
-        width: 100% !important;
-    }
-    .stButton>button *, [data-testid="stFormSubmitButton"]>button * {
-        color: #ffffff !important;
-        font-weight: 900 !important;
-    }
-
-    /* Data Table Styling */
-    [data-testid="stDataFrame"] {
-        background-color: #ffffff !important;
-        border: 2px solid #7dd3fc !important;
-        border-radius: 10px !important;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+theme.apply(st)          # clean rust + cobalt look (theme.py; same colors in .streamlit/config.toml)
 
 AUTO_OPP = "Auto (next game)"
 K_PATH = "matchup_k.json"
@@ -924,7 +808,7 @@ def _player_photo(res: Dict[str, Any]) -> Optional[str]:
 
 def _metric(col: Any, label: str, value: str, tone: str = "neutral") -> None:
     """Render one metric card; tone in {'neutral','good','bad'}."""
-    color = {"neutral": "#0369a1", "good": "#15803d", "bad": "#b91c1c"}[tone]
+    color = {"neutral": "#1D4ED8", "good": "#15803d", "bad": "#b91c1c"}[tone]
     col.markdown(
         f'<div class="metric-box"><div class="metric-label">{label}</div>'
         f'<div class="metric-value" style="color:{color} !important;">{value}</div></div>',
@@ -1089,7 +973,7 @@ def render_live_script(res: Dict[str, Any], stat_category: str) -> None:
     st.markdown(
         f'<div style="text-align:center;font-size:2.4rem;font-weight:800;color:#0f172a;">'
         f'{game.team} {game.team_score} – {game.opp_score} {game.opp}</div>'
-        f'<div style="text-align:center;font-weight:700;color:#0369a1;margin-bottom:12px;">🔴 {game.detail}</div>',
+        f'<div style="text-align:center;font-weight:700;color:#B4471B;margin-bottom:12px;">🔴 {game.detail}</div>',
         unsafe_allow_html=True,
     )
     spread = st.number_input(
