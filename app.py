@@ -3,7 +3,7 @@ import io
 import json
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
@@ -27,6 +27,7 @@ if _STARTUP_PROBLEMS:
 from multi_sport_engine import DEFAULTS, SOURCES, default_season, evaluate_prop, stat_options
 from nfl_matchups import DEFAULT_K, run_backtests
 import odds_credits
+import odds_backtest
 from six_point_core import LEGEND, assessment_summary
 from nfl_six_point import (
     BLOWOUT_SPREAD, RECENT_GAMES, add_six_point_column, game_matches, label_gameday, opponent_from_label, style_tags,
@@ -1543,6 +1544,48 @@ def render_vegas_backtest() -> None:
                  use_container_width=True, hide_index=True)
 
 
+NFL_ODDS_BACKTEST = odds_backtest.Sport(
+    name="NFL", sport_key="americanfootball_nfl", markets={k.upper(): v for k, v in MARKETS["NFL"].items()},
+    default_markets=("RECEPTIONS", "RECEIVING YARDS", "PASSING YARDS"),
+    default_start=date(2026, 9, 10), default_end=date(2026, 9, 28), default_cap=1000,
+)
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def _week_by_gameday(season: int) -> Dict[str, int]:
+    """'YYYY-MM-DD' -> regular-season week, from the nflverse schedule."""
+    from sports_data import load_schedule
+    sched = load_schedule(season)
+    return {str(d)[:10]: int(w) for d, w in zip(sched["gameday"], sched["week"])}
+
+
+def _odds_backtest_grade(part: pd.DataFrame) -> pd.Series:
+    """ACTUAL per PROP_ID from the same weekly-log grader the Snapshots tab uses (week looked up from the game date)."""
+    from sports_data import fetch_nfl_player_logs
+    day = pd.to_datetime(part["DAY"].astype(str), errors="coerce")
+    season = np.where(day.dt.month >= 8, day.dt.year, day.dt.year - 1).astype(int)
+    weeks = {int(y): _week_by_gameday(int(y)) for y in set(season.tolist())}
+    wk = [weeks[int(y)].get(str(d)) for y, d in zip(season, part["DAY"].astype(str))]
+    rows = pd.DataFrame({"SNAP_ID": part["PROP_ID"].astype(str).to_numpy(), "PLAYER": part["PLAYER"].to_numpy(),
+                         "STAT": part["STAT"].to_numpy(), "SEASON": season, "WEEK": wk, "STATUS": "Pending"})
+    rows = rows[rows["WEEK"].notna()]
+    if rows.empty:
+        return pd.Series(dtype=float)
+    graded, _n, _notes = snaps_mod.grade(rows, fetch_nfl_player_logs)
+    g = graded[graded["STATUS"].astype(str) == "Graded"]
+    return pd.Series(pd.to_numeric(g["ACTUAL"], errors="coerce").to_numpy(), index=g["SNAP_ID"].astype(str))
+
+
+def render_odds_backtest() -> None:
+    """💰 Historical odds backtest (paid Odds API key)."""
+    odds_backtest.render(
+        st, NFL_ODDS_BACKTEST, _secret("ODDS_API_KEY"), _odds_backtest_grade, _now_et_text()[:10],
+        load_text=lambda name: cloud_store.load_text(name, name),
+        save_text=lambda name, text, force: cloud_store.save_text(name, text, name, force),
+        on_headers=odds_credits.record_headers, credits_left=odds_credits.CREDITS.get("remaining"),
+    )
+
+
 def render_matchup_backtest() -> None:
     """Calibrate how much weight the opponent index deserves, using only information available before each game."""
     ss = st.session_state
@@ -1774,6 +1817,7 @@ def main() -> None:
             ss["snapshots"] = load_snapshots()
         shared_ui.render_parlay(st, ss["snapshots"], _fav_save, _open_snapshot_row)
     with tab_bt:
+        render_odds_backtest()
         render_matchup_backtest()
         render_prior_calibration()
         render_vegas_backtest()
