@@ -387,10 +387,12 @@ def run_batch(sport: Sport, store: Store, api_key: str, start: date, end: date, 
 
 
 def grade(store: Store, grade_fn: Callable[[pd.DataFrame], pd.Series], today: str, chunk_players: int = 20,
-          progress: Optional[Callable[[float, str], None]] = None) -> int:
-    """Fill ACTUAL for ungraded props on days before `today` with the app's grader, a few players at a time. Returns rows graded."""
+          progress: Optional[Callable[[float, str], None]] = None, errors: Optional[List[str]] = None) -> int:
+    """Fill ACTUAL for ungraded props on days before `today` with the app's grader, a few players at a time. Returns rows graded.
+    Props need a Pinnacle side, except Yes markets (anytime TD), which are graded as Yes bets either way. Grader errors go to `errors`."""
     p = store.props
-    due = p[p["ACTUAL"].isna() & (p["DAY"].astype(str) < today) & (p["FAV_SIDE"].astype(str) != "")]
+    priced = p["FAV_SIDE"].fillna("").astype(str).isin(["Over", "Under"]) | p["STAT"].map(is_yes_market)
+    due = p[p["ACTUAL"].isna() & (p["DAY"].astype(str) < today) & priced]
     players = list(dict.fromkeys(due["PLAYER"]))
     done = 0
     for i in range(0, len(players), max(1, chunk_players)):
@@ -398,8 +400,10 @@ def grade(store: Store, grade_fn: Callable[[pd.DataFrame], pd.Series], today: st
         part = due[due["PLAYER"].isin(names)][["PROP_ID", "PLAYER", "STAT", "DAY"]]
         try:
             act = pd.to_numeric(grade_fn(part), errors="coerce")
-        except Exception:
+        except Exception as e:  # one bad chunk must not stop the rest; say why
             act = pd.Series(dtype=float)
+            if errors is not None:
+                errors.append(f"{', '.join(map(str, names[:3]))}…: {type(e).__name__}: {e}")
         act = act.dropna()
         if len(act):
             idx = p["PROP_ID"].isin(act.index)
@@ -538,10 +542,16 @@ def render(st: Any, sport: Sport, api_key: str, grade_fn: Callable[[pd.DataFrame
                 f"Batch done: {rep.games} games, {rep.props} props, {rep.spent} credits. {rep.stopped}")
         if b2.button("📝 Grade results", key=f"{key}_grade", disabled=store.props.empty):
             bar = st.progress(0.0, text="Fetching game logs…")
-            n = grade(store, grade_fn, today, progress=lambda f, m: bar.progress(f, text=m))
+            errs: List[str] = []
+            n = grade(store, grade_fn, today, progress=lambda f, m: bar.progress(f, text=m), errors=errs)
             bar.empty()
             save(store, True)
             st.success(f"Graded {n} props.")
+            if errs:
+                st.warning(f"{len(errs)} group(s) of players failed to grade. First errors:\n\n" + "\n\n".join(errs[:3]))
+            left = int((store.props["ACTUAL"].isna() & (store.props["DAY"].astype(str) < today)).sum())
+            if left:
+                st.caption(f"{left} props still ungraded (player not found in the game logs, didn't play, or no Pinnacle side).")
         if b3.checkbox("Allow reset", key=f"{key}_allow") and b3.button("🗑️ Reset data", key=f"{key}_reset"):
             st.session_state[key] = Store.empty()
             save(st.session_state[key], True)
