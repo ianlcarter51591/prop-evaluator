@@ -29,6 +29,7 @@ from nfl_matchups import DEFAULT_K, run_backtests
 import odds_credits
 import odds_backtest
 import model_backtest
+import anchor
 from six_point_core import LEGEND, assessment_summary
 from nfl_six_point import (
     BLOWOUT_SPREAD, RECENT_GAMES, add_six_point_column, game_matches, label_gameday, opponent_from_label, style_tags,
@@ -1593,6 +1594,55 @@ def _model_backtest_eval(row: Mapping[str, Any]) -> Dict[str, Any]:
                          gameday=day.strftime("%Y-%m-%d"), six_point=False, as_of_week=int(week))
 
 
+def _anchor_signals(player: str, stat_label: str, line: float, season: int, before_week: Optional[int]) -> Tuple[Dict[str, float], Optional[float]]:
+    """🧭 signals from last season + this season's weeks before `before_week` (None = every game so far) and the recent spread."""
+    from sports_data import fetch_nfl_player_logs
+    stat = str(stat_label).upper()
+    logs, err = fetch_nfl_player_logs(str(player), int(season))
+    if err or logs is None or logs.empty or stat not in logs:
+        return {k: np.nan for k in anchor.SIGNALS} | {"OVER_LEAN": 1.0}, None
+    if before_week is not None:
+        yr, wk = pd.to_numeric(logs["SEASON"], errors="coerce"), pd.to_numeric(logs["WEEK"], errors="coerce")
+        logs = logs[(yr < int(season)) | ((yr == int(season)) & (wk < int(before_week)))]
+    usage = snaps_mod.VOLUME_COL.get(stat) or stat
+    f = anchor.features(logs, stat, usage, float(line), None, cur_col="SEASON_TAG", cur_value="current", date_col=None)
+    return f, anchor.recent_sd(logs, stat)
+
+
+def _anchor_backtest_signals(row: Mapping[str, Any]) -> Dict[str, float]:
+    day = pd.Timestamp(str(row["DAY"])[:10])
+    season = int(day.year if day.month >= 8 else day.year - 1)
+    week = _week_by_gameday(season).get(day.strftime("%Y-%m-%d"))
+    if week is None:
+        return {k: np.nan for k in anchor.SIGNALS} | {"OVER_LEAN": 1.0}
+    return _anchor_signals(str(row["PLAYER"]), str(row["STAT"]), float(row["LINE"]), season, int(week))[0]
+
+
+def _anchor_fit() -> Optional[anchor.AnchorFit]:
+    """The saved 🧭 fit (session first, then the cloud copy)."""
+    ss = st.session_state
+    if "anchor_fit_NFL" not in ss:
+        ss["anchor_fit_NFL"] = anchor.AnchorFit.from_json(cloud_store.load_text("anchor_fit_nfl.json", "anchor_fit_nfl.json"))
+    return ss["anchor_fit_NFL"]
+
+
+def render_anchor_live(res: Dict[str, Any], ctx: Mapping[str, Any]) -> None:
+    """🧭 Market-anchored line under the verdict: market chance (Pinnacle, else DraftKings) moved only by tested signals."""
+    try:
+        stat, line = str(ctx.get("stat", "")), float(ctx.get("line", 0.0))
+        over, under = float(ctx.get("over", -110)), float(ctx.get("under", -110))
+        if "ANYTIME" in stat.upper():
+            return
+        a = pin_assessment(res, stat, line, over, under) or {}
+        side = (res.get("six_point") or {}).get("best") or res.get("best_side") or "Over"
+        p_side = pd.to_numeric(a.get("PIN_P_SIDE"), errors="coerce")
+        p_mkt = (p_side / 100.0 if side in ("Over", "Yes") else 1.0 - p_side / 100.0) if pd.notna(p_side) else float(anchor.novig_over(over, under)[0])
+        feats, sd = _anchor_signals(str(res.get("player_name") or ctx.get("player", "")), stat, line, int(default_season()), None)
+        anchor.render_live(st, anchor.anchored_view(_anchor_fit(), feats, p_mkt, over, under, line, sd))
+    except Exception as e:  # the panel is extra: never break Evaluate
+        st.caption(f"🧭 Market-anchored view unavailable ({e}).")
+
+
 def render_odds_backtest() -> None:
     """💰 Historical odds backtest (paid Odds API key), then 🧠 the model backtest on the same props (0 credits)."""
     odds_backtest.render(
@@ -1608,6 +1658,10 @@ def render_odds_backtest() -> None:
         save_text=lambda name, text, force: cloud_store.save_text(name, text, name, force),
         name="model_backtest_nfl.csv", sport="NFL",
     )
+    anchor.render_fit(st, "NFL", store.props if store is not None else pd.DataFrame(), _anchor_backtest_signals,
+                      load_text=lambda name: cloud_store.load_text(name, name),
+                      save_text=lambda name, text, force: cloud_store.save_text(name, text, name, force),
+                      stamp=_now_et_text()[:10])
 
 
 def render_matchup_backtest() -> None:
@@ -1812,6 +1866,7 @@ def main() -> None:
                 render_refresh()
                 render_verdict(res, ss["last_ctx"]["stat"], ss["last_ctx"]["line"], ss["last_ctx"]["over"], ss["last_ctx"]["under"])
                 render_pin_panel(res, ss["last_ctx"]["stat"], ss["last_ctx"]["line"])
+                render_anchor_live(res, ss["last_ctx"])
                 prop_review.render_blend_banner(st, res, _blend_info())
                 render_results(res, ss["last_ctx"]["stat"], ss["last_ctx"]["line"])
 
