@@ -85,20 +85,25 @@ def _cv(x: np.ndarray) -> Optional[float]:
     return float(np.std(x, ddof=1) / np.mean(x))
 
 
-def build_projection(cur_x: np.ndarray, pri_x: np.ndarray, stat: str, mult: float = 1.0, n_prior: Optional[float] = None) -> Projection:
+def build_projection(cur_x: np.ndarray, pri_x: np.ndarray, stat: str, mult: float = 1.0, n_prior: Optional[float] = None,
+                     n_season: Optional[int] = None) -> Projection:
     """
     mu    = [ (n*EWMA_cur + n0*mean_prior) / (n + n0) ] * matchup_mult
     sigma = max(pooled CV, 0.6*default CV) * mu * sqrt(1 + 1/(n + n0)),
             pooled CV = weighted mean of current CV (weight n), prior CV (weight n0) and the stat's default CV.
+    EWMA_cur uses the recent window (cur_x); n = ALL games played this season (n_season). Dec 14 fix: the window used to cap n
+    at WINDOW, so last season kept a third of the weight all year.
     """
-    n, n0 = len(cur_x), ((N_PRIOR if n_prior is None else float(n_prior)) if len(pri_x) > 0 else 0.0)
+    n_win = len(cur_x)
+    n = max(n_win, int(n_season or 0)) if n_win > 0 else 0
+    n0 = (N_PRIOR if n_prior is None else float(n_prior)) if len(pri_x) > 0 else 0.0
     if n == 0 and len(pri_x) > 0:
         n0 = max(n0, 1.0)                 # nothing but last season to go on
     if n + n0 == 0:
         raise ValueError("No usable games (current or prior season).")
     parts: List[Tuple[float, float]] = []
     if n:
-        parts.append((float(n), float(np.sum(ewma_weights(n) * cur_x))))
+        parts.append((float(n), float(np.sum(ewma_weights(n_win) * cur_x))))
     if n0:
         parts.append((n0, float(np.mean(pri_x))))
     base = sum(w * v for w, v in parts) / sum(w for w, _ in parts)
@@ -226,6 +231,7 @@ def evaluate_prop(player_name: str, stat_category: str, line: float, over_odds: 
             if logs.empty:
                 return {"error": f"No games for {player_name} before week {as_of_week}."}
             six_point = False
+        n_season = int((logs["SEASON_TAG"] == "current").sum())       # every game this season counts toward last season's fade
         cur = logs[logs["SEASON_TAG"] == "current"].tail(WINDOW)
         pri = logs[logs["SEASON_TAG"] == "prior"]
         team, pos = str(logs["TEAM"].iloc[-1]), str(logs["POS"].mode().iloc[0])
@@ -287,7 +293,7 @@ def evaluate_prop(player_name: str, stat_category: str, line: float, over_odds: 
         env_mult = env["mult"] if env else 1.0
         total_mult = mult * usage_mult * env_mult
 
-        proj = build_projection(cur[stat].to_numpy(float), pri[stat].to_numpy(float), stat, total_mult, n0_used)
+        proj = build_projection(cur[stat].to_numpy(float), pri[stat].to_numpy(float), stat, total_mult, n0_used, n_season=n_season)
         recent = logs.tail(10)
         vals = recent[stat].to_numpy(float)
         mu = proj.mu
