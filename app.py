@@ -30,6 +30,7 @@ import odds_credits
 import odds_backtest
 import model_backtest
 import anchor
+import stale_backtest
 from six_point_core import LEGEND, assessment_summary
 from nfl_six_point import (
     BLOWOUT_SPREAD, RECENT_GAMES, add_six_point_column, game_matches, label_gameday, opponent_from_label, style_tags,
@@ -1658,6 +1659,10 @@ def render_odds_backtest() -> None:
         save_text=lambda name, text, force: cloud_store.save_text(name, text, name, force),
         name="model_backtest_nfl.csv", sport="NFL",
     )
+    stale_backtest.render(st, NFL_ODDS_BACKTEST, _secret("ODDS_API_KEY"), ("RECEPTIONS", "RECEIVING YARDS"),
+                          load_text=lambda name: cloud_store.load_text(name, name),
+                          save_text=lambda name, text, force: cloud_store.save_text(name, text, name, force),
+                          on_headers=odds_credits.record_headers, credits_left=odds_credits.CREDITS.get("remaining"))
     anchor.render_fit(st, "NFL", store.props if store is not None else pd.DataFrame(), _anchor_backtest_signals,
                       load_text=lambda name: cloud_store.load_text(name, name),
                       save_text=lambda name, text, force: cloud_store.save_text(name, text, name, force),
