@@ -1563,10 +1563,13 @@ def _week_by_gameday(season: int) -> Dict[str, int]:
 def _odds_backtest_grade(part: pd.DataFrame) -> pd.Series:
     """ACTUAL per PROP_ID from the same weekly-log grader the Snapshots tab uses (week looked up from the game date)."""
     from sports_data import fetch_nfl_player_logs
-    day = pd.to_datetime(part["DAY"].astype(str), errors="coerce")
+    day = pd.to_datetime(part["DAY"].astype(str).str[:10], errors="coerce")
+    part, day = part[day.notna().to_numpy()], day[day.notna()]
+    if part.empty:
+        return pd.Series(dtype=float)
     season = np.where(day.dt.month >= 8, day.dt.year, day.dt.year - 1).astype(int)
     weeks = {int(y): _week_by_gameday(int(y)) for y in set(season.tolist())}
-    wk = [weeks[int(y)].get(str(d)) for y, d in zip(season, part["DAY"].astype(str))]
+    wk = [weeks[int(y)].get(d.strftime("%Y-%m-%d")) for y, d in zip(season, day)]
     rows = pd.DataFrame({"SNAP_ID": part["PROP_ID"].astype(str).to_numpy(), "PLAYER": part["PLAYER"].to_numpy(),
                          "STAT": part["STAT"].to_numpy(), "SEASON": season, "WEEK": wk, "STATUS": "Pending"})
     rows = rows[rows["WEEK"].notna()]
