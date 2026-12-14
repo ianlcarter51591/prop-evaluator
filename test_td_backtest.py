@@ -60,5 +60,22 @@ class TestReport(unittest.TestCase):
         self.assertTrue(t["gap"].empty or t["gap"]["PICKS"].sum() == 0)        # TD rows stay out of the Over/Under gap tables
 
 
+class TestGradeTd(unittest.TestCase):
+    def test_td_without_pinnacle_is_graded_and_errors_reported(self) -> None:
+        props = pd.DataFrame([{"PROP_ID": "t1", "DAY": "2026-09-21", "PLAYER": "A", "STAT": "ANYTIME TOUCHDOWN SCORER", "FAV_SIDE": np.nan},
+                              {"PROP_ID": "r1", "DAY": "2026-09-21", "PLAYER": "B", "STAT": "RECEPTIONS", "FAV_SIDE": ""},
+                              {"PROP_ID": "r2", "DAY": "2026-09-21", "PLAYER": "C", "STAT": "RECEPTIONS", "FAV_SIDE": "Under"}]
+                             ).reindex(columns=ob.PROP_COLS)
+        store = ob.Store(pd.DataFrame(columns=ob.LOG_COLS), props)
+        seen = []
+        n = ob.grade(store, lambda part: (seen.extend(part["PROP_ID"]), pd.Series(1.0, index=part["PROP_ID"]))[1], "2026-12-13")
+        self.assertEqual(sorted(seen), ["r2", "t1"])                           # no-Pinnacle receptions skipped, TD kept
+        self.assertEqual(n, 2)
+        errs = []
+        store2 = ob.Store(pd.DataFrame(columns=ob.LOG_COLS), props.assign(ACTUAL=np.nan))
+        self.assertEqual(ob.grade(store2, lambda part: 1 / 0, "2026-12-13", errors=errs), 0)
+        self.assertIn("ZeroDivisionError", errs[0])
+
+
 if __name__ == "__main__":
     unittest.main()
