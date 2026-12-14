@@ -39,6 +39,7 @@ REQUIRED: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("bet_rules", ("check", "summary", "on_board")),
     ("game_news", ("game_notes", "clear", "build_thesis", "short_line")),
     ("odds_backtest", ("Sport", "run_batch", "render")),
+    ("stale_backtest", ("run_batch", "moves", "report", "render")),
     ("anchor", ("features", "fit", "render_fit", "render_live")),
     ("model_backtest", ("evaluate_rows", "with_verdicts", "render", "compare")),
     ("nfl_bet_log", ("make_bet_row", "add_bet", "auto_grade", "summarize_log", "merge_logs", "apply_board_as_closing")),
