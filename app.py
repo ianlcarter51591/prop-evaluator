@@ -31,6 +31,7 @@ import odds_backtest
 import model_backtest
 import anchor
 import stale_backtest
+import recent_form
 from six_point_core import LEGEND, assessment_summary
 from nfl_six_point import (
     BLOWOUT_SPREAD, RECENT_GAMES, add_six_point_column, game_matches, label_gameday, opponent_from_label, style_tags,
@@ -1627,6 +1628,21 @@ def _anchor_fit() -> Optional[anchor.AnchorFit]:
     return ss["anchor_fit_NFL"]
 
 
+def render_recent_form(res: Dict[str, Any], ctx: Mapping[str, Any]) -> None:
+    """📏 Last-5 median / mean and Under (or Over) count for this line, this season's games only. Context, not a verdict input."""
+    try:
+        from sports_data import fetch_nfl_player_logs
+        stat = str(ctx.get("stat", "")).upper()
+        logs, err = fetch_nfl_player_logs(str(res.get("player_name") or ctx.get("player", "")), int(default_season()))
+        if err or logs is None or logs.empty or stat not in logs:
+            return
+        cur = logs[logs["SEASON_TAG"] == "current"]
+        side = (res.get("six_point") or {}).get("best") or res.get("best_side") or "Under"
+        recent_form.render(st, cur[stat].to_numpy(float), float(ctx.get("line", 0.0)), str(side))
+    except Exception:
+        return
+
+
 def render_books_panel(res: Dict[str, Any], ctx: Mapping[str, Any]) -> None:
     """📊 Every other book's line and price for this prop plus the consensus fair odds (from the last board fetch: 0 credits)."""
     ss = st.session_state
@@ -1808,6 +1824,7 @@ def main() -> None:
     ss = st.session_state
     def_player, def_line = DEFAULTS
     cloud_store.configure(_secret("GITHUB_GIST_TOKEN"))
+    verdict.render_mode_switch(st)                 # 👀 Observe (default) / 🛡️ Strict: sets the rule for every verdict below
     if "matchup_k" not in ss:
         ss["matchup_k"] = load_k_file()
     if "vegas_k" not in ss:
@@ -1885,6 +1902,7 @@ def main() -> None:
                 render_verdict(res, ss["last_ctx"]["stat"], ss["last_ctx"]["line"], ss["last_ctx"]["over"], ss["last_ctx"]["under"])
                 render_pin_panel(res, ss["last_ctx"]["stat"], ss["last_ctx"]["line"])
                 render_anchor_live(res, ss["last_ctx"])
+                render_recent_form(res, ss["last_ctx"])
                 render_books_panel(res, ss["last_ctx"])
                 prop_review.render_blend_banner(st, res, _blend_info())
                 render_results(res, ss["last_ctx"]["stat"], ss["last_ctx"]["line"])
