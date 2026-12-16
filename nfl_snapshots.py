@@ -36,12 +36,12 @@ VOLUME_COL: Dict[str, Optional[str]] = {
 TEXT_COLS: List[str] = ["SNAP_ID", "TS_ET", "GAMEDAY", "GAME_KEY", "GAME", "PLAYER", "TEAM", "POS", "STAT", "OPPONENT", "SOURCE",
                         "SHOWN_SIDE", "EV_SIDE", "TIER_SHOWN", "FAILED_OVER", "FAILED_UNDER", "STATUS", "SHOWN_RESULT",
                         "EV_RESULT", "WHY", "OVER_LINK", "UNDER_LINK", "PIN_FLAG", "FAV", "CLOSE_TS", "PLACED_KIND", "PLACED_SIDE", "PLACED_TS", "BP_SIDE", "BP_BOTH", "BP_SHARP", "BP_PIN", "BP_GAPSIDE",
-                        "TRK_VERDICT", "TRK_FIRST_TS", "TRK_SIDE", "TRK_LAST_TOP", "TRK_STATE", "DEF_TAG", "CONS_FLAG", "INJ_TEAM", "INJ_BASE", "INJ_NEW", "PLACED_RULES"]
+                        "TRK_VERDICT", "TRK_FIRST_TS", "TRK_SIDE", "TRK_LAST_TOP", "TRK_STATE", "DEF_TAG", "CONS_FLAG", "INJ_TEAM", "INJ_BASE", "INJ_NEW", "PLACED_RULES", "V2_SIDE", "V2_FAIL"]
 NUM_COLS: List[str] = ["SEASON", "WEEK", "LAST_WEEK_SEEN", "LINE", "OVER_ODDS", "UNDER_ODDS", "MU", "PROJ_MEAN", "RAW_AVG",
                        "MATCHUP_MULT", "USAGE_MULT", "ENV_MULT", "P_OVER", "P_UNDER", "PM_OVER", "PM_UNDER", "SIX_OVER", "SIX_UNDER", "RECENT_SD", "ACTUAL",
                        "STAT_ERR", "Z", "VOL_EXP", "VOL_ACT", "VOL_ERR_PCT", "PIN_LINE", "PIN_P_SIDE", "DK_P_SIDE", "PIN_EV",
                        "CLOSE_LINE", "CLOSE_OVER", "CLOSE_UNDER", "CLOSE_MIN", "PLACED_ODDS", "PLACED_LINE", "BP_RANK", "BP_EV",
-                       "TRK_SCANS", "TRK_TOP_SCANS", "TRK_LINE", "TRK_ODDS", "DEF_RANK", "DEF_N", "CONS_P_OVER", "CONS_N", "CONS_EV", "INJ_EFF"]
+                       "TRK_SCANS", "TRK_TOP_SCANS", "TRK_LINE", "TRK_ODDS", "DEF_RANK", "DEF_N", "CONS_P_OVER", "CONS_N", "CONS_EV", "INJ_EFF", "V2_EV", "V2_MED"]
 COLS: List[str] = TEXT_COLS + NUM_COLS
 
 
@@ -109,7 +109,17 @@ def make_row(res: Mapping[str, Any], stat_category: str, line: float, over: floa
         "CONS_FLAG": (cons or {}).get("FLAG", "") if (cons or {}).get("CONS_N") else "", "CONS_P_OVER": (cons or {}).get("CONS_P_OVER"),
         "CONS_N": (cons or {}).get("CONS_N"), "CONS_EV": (cons or {}).get("CONS_EV"),
         **_defense(res, stat_category, shown),
+        **_v2_fields(res, stat_category, line, over, under, cons),
     }
+
+
+def _v2_fields(res: Mapping[str, Any], stat: str, line: float, over: float, under: float, cons: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """🧪 v2 gate result for the row (blank if v2_verdict.py isn't uploaded)."""
+    try:
+        import v2_verdict
+        return v2_verdict.snapshot_fields(res, stat, line, over, under, cons)
+    except ImportError:
+        return {}
 
 
 def normalize(df: pd.DataFrame) -> pd.DataFrame:
