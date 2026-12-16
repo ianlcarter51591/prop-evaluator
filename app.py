@@ -381,6 +381,19 @@ def render_verdict(res: Dict[str, Any], stat: str, line: float, over: float, und
         edge = None
     verdict.render(st, verdict.verdict(side, over if side in ("Over", "Yes") else under, a.get("FLAG"), a.get("GAP_PP"), ev, stat,
                                        model_edge=edge))
+    render_v2(res, stat, line, over, under)
+
+
+def render_v2(res: Dict[str, Any], stat: str, line: float, over: float, under: float) -> None:
+    """🧪 v2 gates for this prop (tracking line under the verdict; skipped if v2_verdict.py isn't uploaded)."""
+    try:
+        import v2_verdict
+        c = cons_assessment(res, stat, line, over, under) or {}
+        inp = v2_verdict.inputs_from_result(res)
+        r = v2_verdict.one(float(line), float(over), float(under), c.get("CONS_P_OVER"), c.get("CONS_N"), stat, inp["V2_MED"], inp["V2_FLAGS"])
+        v2_verdict.render(st, r, inp["V2_MED"], float(line))
+    except Exception:
+        pass
 
 
 def render_pin_panel(res: Dict[str, Any], stat_category: str, line: float) -> None:
@@ -574,7 +587,7 @@ def _bp_evaluate(game: Any, stat: str, name: str, line: float, over: float, unde
         a = pin_check.for_player(ss.get("pin_summary"), name, line, over, under, row["SIDE"], stat=stat)
         row.update(PIN=a["FLAG"], PIN_GAP=a.get("GAP_PP"), PIN_LINE=a.get("PIN_LINE"), PIN_EV=a.get("PIN_EV"))
         c = consensus.for_player(ss.get("cons_summary"), name, line, over, under, row["SIDE"], stat=stat)
-        row.update(CONS=c["FLAG"], CONS_GAP=c.get("CONS_GAP"), CONS_EV=c.get("CONS_EV"), CONS_N=c.get("CONS_N"))
+        row.update(CONS=c["FLAG"], CONS_GAP=c.get("CONS_GAP"), CONS_EV=c.get("CONS_EV"), CONS_N=c.get("CONS_N"), CONS_P_OVER=c.get("CONS_P_OVER"))
         row.update(_bp_injury_fields(name, res))
     return row
 
